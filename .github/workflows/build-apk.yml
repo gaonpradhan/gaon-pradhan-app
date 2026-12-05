@@ -26,7 +26,9 @@ jobs:
       - name: Find and extract Android project
         shell: bash
         run: |
-          ZIP_FILE=$(find . -maxdepth 1 -type f -iname 'gaon-pradhan-android-project*.zip' | head -n 1)
+          echo "Searching for Android ZIP files..."
+          find . -type f -iname '*.zip' -print
+          ZIP_FILE=$(find . -type f -iname '*.zip' | head -n 1)
 
           if [ -z "$ZIP_FILE" ]; then
             echo "Android project ZIP file not found."
