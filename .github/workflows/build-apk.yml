@@ -26,7 +26,8 @@ jobs:
       - name: Find and extract Android project
         shell: bash
         run: |
-          ZIP_FILE="$(find . -maxdepth 1 -type f -iname 'gaon-pradhan-android-project*.zip' | head -n 1)"
+          ZIP_FILE=$(find . -maxdepth 1 -type f -iname 'gaon-pradhan-android-project*.zip' | head -n 1)
+
           if [ -z "$ZIP_FILE" ]; then
             echo "Android project ZIP file not found."
             exit 1
@@ -35,7 +36,8 @@ jobs:
           mkdir -p source
           unzip -q "$ZIP_FILE" -d source
 
-          PROJECT_DIR="$(find source -name settings.gradle -type f -printf '%h\n' | head -n 1)"
+          PROJECT_DIR=$(find source -type f \( -name settings.gradle -o -name settings.gradle.kts \) -printf '%h\n' | head -n 1)
+
           if [ -z "$PROJECT_DIR" ]; then
             echo "Could not find settings.gradle inside the ZIP file."
             exit 1
@@ -43,6 +45,37 @@ jobs:
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Android project found at: $PROJECT_DIR"
+
+      - name: Fix Kotlin package name
+        shell: bash
+        run: |
+          python3 - "$PROJECT_DIR" <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+
+          project = Path(sys.argv[1])
+          files = list(project.rglob("MainActivity.kt"))
+
+          if not files:
+              raise SystemExit("MainActivity.kt not found")
+
+          for file in files:
+              content = file.read_text(encoding="utf-8")
+
+              content, count = re.subn(
+                  r'(?m)^package\s+.*$',
+                  'package com.gaonpradhan.app',
+                  content,
+                  count=1
+              )
+
+              if count == 0:
+                  raise SystemExit("Package declaration not found in MainActivity.kt")
+
+              file.write_text(content, encoding="utf-8")
+              print("Fixed package name in:", file)
+          PY
 
       - name: Set Java target to 17
         shell: bash
@@ -52,16 +85,13 @@ jobs:
           import sys
 
           gradle_file = Path(sys.argv[1])
+
           if not gradle_file.is_file():
-              raise SystemExit(f"App Gradle file not found: {gradle_file}")
+              raise SystemExit("App Gradle file not found: " + str(gradle_file))
 
           content = gradle_file.read_text(encoding="utf-8")
-          java17 = "sourceCompatibility JavaVersion.VERSION_17"
 
-          if java17 not in content:
-              content += """
-
-          // Align Java target with Kotlin JVM target.
+          java17 = """
           android {
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
@@ -69,9 +99,12 @@ jobs:
               }
           }
           """
-              gradle_file.write_text(content, encoding="utf-8")
 
-          print(f"Configured Java 17 in {gradle_file}")
+          if "sourceCompatibility JavaVersion.VERSION_17" not in content:
+              content += "\n" + java17
+
+          gradle_file.write_text(content, encoding="utf-8")
+          print("Configured Java 17")
           PY
 
       - name: Set up Gradle 8.9
@@ -81,7 +114,8 @@ jobs:
 
       - name: Build debug APK
         shell: bash
-        run: gradle --no-daemon -p "$PROJECT_DIR" assembleDebug
+        run: |
+          gradle --no-daemon -p "$PROJECT_DIR" assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
